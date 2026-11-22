@@ -31,6 +31,11 @@ export const API_ROUTES = {
   PAYMENT_VERIFY: "/payments/verify/",
   PAYMENT_START: "/payments/start",
   PAYMENT_HISTORY: "/payments/history/",
+  // Wallet routes
+  GET_WALLET: "/payments/wallet/",
+  WALLET_TOPUP: "/payments/wallet/topup/",
+  WALLET_PAY_ORDER: "/payments/wallet/pay-order/",
+  WALLET_TRANSACTIONS: "/payments/wallet/transactions/",
   // Admin payment management
   GET_ALL_PAYMENTS: "/payments/payments/",
   GET_PAYMENT_DETAILS: (id: string) => `/payments/payments/${id}/`,

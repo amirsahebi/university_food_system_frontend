@@ -26,7 +26,12 @@ import {
   Download,
   AlertCircle,
   ChevronDown,
+  Wallet,
+  RotateCcw,
+  Plus,
 } from "lucide-react"
+import { WalletModal } from "@/components/student/wallet-modal"
+import { CancelOrderModal } from "@/components/student/cancel-order-modal"
 import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
@@ -85,6 +90,7 @@ interface UserProfile {
   trust_score?: number
   trust_score_recovery_days?: number
   trust_score_data?: TrustScoreData
+  wallet_balance?: number
 }
 
 interface VoucherType {
@@ -158,6 +164,8 @@ interface Reservation {
   reservation_number: string
   payment_status?: "pending" | "paid" | "failed"
   meal_type: string
+  can_cancel?: boolean
+  cancellation_deadline?: string
 }
 
 const STATUS: Record<string, { label: string; cls: string }> = {
@@ -347,6 +355,10 @@ export default function StudentDashboard() {
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [isPaymentDialogOpen, setIsPaymentDialogOpen] = useState(false)
   const [isPaymentProcessing, setIsPaymentProcessing] = useState(false)
+  const [walletBalance, setWalletBalance] = useState<number>(0)
+  const [isWalletModalOpen, setIsWalletModalOpen] = useState(false)
+  const [cancellingOrder, setCancellingOrder] = useState<Reservation | null>(null)
+  const [isCancellingOrder, setIsCancellingOrder] = useState(false)
 
   const [copiedId, setCopiedId] = useState<number | null>(null)
 
@@ -354,6 +366,9 @@ export default function StudentDashboard() {
   const fetchUserProfile = useCallback(async () => {
     try {
       const userResponse = await api.get(createApiUrl(API_ROUTES.ME))
+      if (typeof userResponse.data?.wallet_balance === "number") {
+        setWalletBalance(userResponse.data.wallet_balance)
+      }
       try {
         const trustScoreResponse = await api.get(createApiUrl(API_ROUTES.GET_TRUST_SCORE))
         const trustData = trustScoreResponse.data
@@ -643,6 +658,102 @@ export default function StudentDashboard() {
     }
   }
 
+  const handlePaymentWithWallet = async () => {
+    if (!selectedFood || !selectedTimeSlot) {
+      toast.error("لطفاً یک غذا و یک بازه زمانی برای دریافت غذا انتخاب کنید")
+      return
+    }
+
+    setIsPaymentProcessing(true)
+
+    try {
+      const orderResponse = await api.post(createApiUrl(API_ROUTES.PLACE_ORDER), {
+        food: selectedFood.food.id,
+        time_slot: selectedTimeSlot,
+        meal_type: selectedMeal,
+        reserved_date: new DateObject(selectedDate).format("YYYY-MM-DD"),
+        voucher_type: selectedVoucherId,
+        extra_voucher_type: isExtraVoucherEnabled ? selectedExtraVoucherId : null,
+        has_voucher: Boolean(selectedVoucherId),
+        has_extra_voucher: isExtraVoucherEnabled && Boolean(selectedExtraVoucherId),
+      })
+
+      const walletPayRes = await api.post(createApiUrl(API_ROUTES.WALLET_PAY_ORDER), {
+        reservation_id: orderResponse.data.id,
+      })
+
+      if (walletPayRes.data.success) {
+        toast.success("سفارش با موفقیت ثبت و از کیف پول پرداخت گردید")
+        if (typeof walletPayRes.data.balance === "number") {
+          setWalletBalance(walletPayRes.data.balance)
+        }
+        setIsPaymentProcessing(false)
+        setIsPaymentDialogOpen(false)
+        setSelectedFood(null)
+        setActiveTab("orders")
+        fetchReservations()
+        fetchUserProfile()
+        return
+      }
+    } catch (error: unknown) {
+      const isAxiosError = (
+        err: unknown
+      ): err is { response?: { data?: { error?: string; message?: string; non_field_errors?: string[] } } } => {
+        return typeof err === "object" && err !== null && "response" in err
+      }
+
+      if (
+        isAxiosError(error) &&
+        error.response?.data?.non_field_errors?.[0] ===
+          "You already have a reservation for this date and meal type."
+      ) {
+        toast.error("شما قبلاً سفارشی برای این تاریخ و وعده داشته اید")
+        setIsPaymentProcessing(false)
+        return
+      }
+
+      console.error("Error in wallet payment process:", error)
+      const errorMessage =
+        error instanceof Error
+          ? error.message
+          : isAxiosError(error)
+          ? error.response?.data?.error || error.response?.data?.message || "خطا در پرداخت با کیف پول"
+          : "خطا در فرآیند پرداخت"
+      toast.error(errorMessage)
+      setIsPaymentProcessing(false)
+    }
+  }
+
+  const handlePayPendingWithWallet = async (reservationId: number) => {
+    setIsPaymentProcessing(true)
+    try {
+      const res = await api.post(createApiUrl(API_ROUTES.WALLET_PAY_ORDER), {
+        reservation_id: reservationId,
+      })
+      if (res.data.success) {
+        toast.success("سفارش با موفقیت از کیف پول پرداخت شد")
+        if (typeof res.data.balance === "number") {
+          setWalletBalance(res.data.balance)
+        }
+        fetchReservations()
+        fetchUserProfile()
+      }
+    } catch (error: unknown) {
+      console.error("Error paying pending order with wallet:", error)
+      const isAxiosError = (
+        err: unknown
+      ): err is { response?: { data?: { error?: string; message?: string } } } => {
+        return typeof err === "object" && err !== null && "response" in err
+      }
+      const msg = isAxiosError(error)
+        ? error.response?.data?.error || error.response?.data?.message || "خطا در پرداخت با کیف پول"
+        : "خطا در پرداخت سفارش"
+      toast.error(msg)
+    } finally {
+      setIsPaymentProcessing(false)
+    }
+  }
+
   const handlePaymentForOrder = async (reservation: Reservation) => {
     setIsPaymentProcessing(true)
     try {
@@ -662,14 +773,30 @@ export default function StudentDashboard() {
     }
   }
 
-  const handleCancelReservation = async (reservationId: number) => {
+  const handleConfirmCancelReservation = async (reservationId: number) => {
+    setIsCancellingOrder(true)
     try {
-      await api.delete(createApiUrl(API_ROUTES.CANCEL_RESERVATION(String(reservationId))))
-      toast.success("سفارش با موفقیت لغو شد")
+      const res = await api.delete(createApiUrl(API_ROUTES.CANCEL_RESERVATION(String(reservationId))))
+      toast.success(res.data?.message || "سفارش با موفقیت لغو شد")
+      if (typeof res.data?.wallet_balance === "number") {
+        setWalletBalance(res.data.wallet_balance)
+      }
+      setCancellingOrder(null)
       fetchReservations()
-    } catch (error) {
+      fetchUserProfile()
+    } catch (error: unknown) {
       console.error("Error cancelling reservation:", error)
-      toast.error("خطا در لغو سفارش")
+      const isAxiosError = (
+        err: unknown
+      ): err is { response?: { data?: { error?: string; message?: string } } } => {
+        return typeof err === "object" && err !== null && "response" in err
+      }
+      const msg = isAxiosError(error)
+        ? error.response?.data?.error || error.response?.data?.message || "خطا در لغو سفارش"
+        : "خطا در لغو سفارش"
+      toast.error(msg)
+    } finally {
+      setIsCancellingOrder(false)
     }
   }
 
@@ -729,6 +856,26 @@ export default function StudentDashboard() {
 
           {/* Action Buttons */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {/* Wallet Quick Widget */}
+            <Button
+              variant="glass"
+              size="sm"
+              className="gap-1.5 h-8 sm:h-9 px-2 sm:px-3 rounded-full hover:bg-orange-500/10 cursor-pointer border-orange-500/20 text-foreground transition-all duration-200"
+              onClick={() => setIsWalletModalOpen(true)}
+              title="کیف پول من - شارژ و گردش حساب"
+            >
+              <div className="size-5 rounded-full bg-gradient-to-br from-amber-500 to-orange-600 text-white flex items-center justify-center shrink-0 shadow-2xs">
+                <Wallet className="size-3" />
+              </div>
+              <span className="text-xs font-black font-mono">
+                {formatPersianPrice(walletBalance)}
+              </span>
+              <span className="text-[10px] text-muted-foreground font-medium hidden sm:inline">
+                تومان
+              </span>
+              <Plus className="size-3 text-orange-500 -mr-0.5" />
+            </Button>
+
             {/* Notification Center */}
             <NotificationCenter
               reservations={reservations}
@@ -794,6 +941,24 @@ export default function StudentDashboard() {
                   <div className="flex-1 text-right">
                     <span className="text-xs font-bold text-foreground block">پروفایل کاربری</span>
                     <span className="text-[10px] text-muted-foreground block">مشاهده و ویرایش اطلاعات حساب</span>
+                  </div>
+                </DropdownMenuItem>
+
+                <DropdownMenuItem
+                  onClick={() => setIsWalletModalOpen(true)}
+                  className="flex items-center gap-3 p-2.5 rounded-xl hover:bg-orange-500/10 cursor-pointer focus:bg-orange-500/10"
+                >
+                  <div className="size-8 rounded-lg bg-gradient-to-br from-amber-500 to-orange-600 text-white flex items-center justify-center shrink-0 shadow-2xs">
+                    <Wallet className="size-4" />
+                  </div>
+                  <div className="flex-1 text-right">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-foreground">کیف پول من</span>
+                      <span className="text-xs font-black text-orange-600 dark:text-orange-400 font-mono">
+                        {formatPersianPrice(walletBalance)} ت
+                      </span>
+                    </div>
+                    <span className="text-[10px] text-muted-foreground block">افزایش موجودی و مشاهده گردش حساب</span>
                   </div>
                 </DropdownMenuItem>
 
@@ -1138,21 +1303,35 @@ export default function StudentDashboard() {
                     </div>
 
                     {o.status === "pending_payment" && (
-                      <div className="mt-3 flex gap-2">
+                      <div className="mt-3 flex flex-col sm:flex-row gap-2">
+                        {walletBalance >= o.price && (
+                          <Button
+                            variant="brand"
+                            className="flex-1 rounded-xl text-xs font-bold"
+                            size="sm"
+                            disabled={isPaymentProcessing}
+                            onClick={() => handlePayPendingWithWallet(o.id)}
+                          >
+                            <Wallet className="size-3.5 ml-1" />
+                            پرداخت با کیف پول
+                          </Button>
+                        )}
                         <Button
-                          variant="brand"
-                          className="flex-1"
+                          variant={walletBalance >= o.price ? "glass" : "brand"}
+                          className="flex-1 rounded-xl text-xs font-bold"
                           size="sm"
+                          disabled={isPaymentProcessing}
                           onClick={() => handlePaymentForOrder(o)}
                         >
-                          پرداخت سفارش
-                          <ChevronLeft className="size-4" />
+                          پرداخت اینترنتی
+                          <ChevronLeft className="size-3.5" />
                         </Button>
                         <Button
                           variant="glass"
-                          className="text-destructive hover:bg-destructive-soft"
+                          className="text-destructive hover:bg-destructive-soft rounded-xl text-xs font-bold"
                           size="sm"
-                          onClick={() => handleCancelReservation(o.id)}
+                          disabled={isPaymentProcessing}
+                          onClick={() => setCancellingOrder(o)}
                         >
                           لغو
                         </Button>
@@ -1160,13 +1339,23 @@ export default function StudentDashboard() {
                     )}
 
                     {o.status === "waiting" && (
-                      <button
-                        type="button"
-                        onClick={() => handleCancelReservation(o.id)}
-                        className="mt-3 w-full rounded-full py-2 text-sm text-destructive hover:bg-destructive-soft transition cursor-pointer"
-                      >
-                        لغو سفارش
-                      </button>
+                      o.can_cancel !== false ? (
+                        <button
+                          type="button"
+                          onClick={() => setCancellingOrder(o)}
+                          className="mt-3 w-full rounded-2xl py-2.5 text-xs font-bold text-destructive hover:bg-destructive-soft transition border border-destructive/20 cursor-pointer flex items-center justify-center gap-1.5"
+                        >
+                          <RotateCcw className="size-3.5" />
+                          لغو سفارش و استرداد وجه
+                        </button>
+                      ) : (
+                        <div className="mt-3 w-full rounded-2xl py-2 px-3 text-[11px] font-medium text-muted-foreground bg-muted/40 border border-glass-border/40 text-center flex items-center justify-center gap-1.5">
+                          <Clock className="size-3 text-muted-foreground/70" />
+                          <span>
+                            مهلت لغو پایان یافته است{o.cancellation_deadline ? ` (آغاز توزیع از ${toPersianDigits(o.cancellation_deadline)})` : ""}
+                          </span>
+                        </div>
+                      )
                     )}
                   </article>
                 )
@@ -1646,36 +1835,126 @@ export default function StudentDashboard() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 pt-2 border-t border-glass-border">
+          {/* Wallet Balance Banner */}
+          <div className="rounded-2xl bg-orange-500/10 border border-orange-500/20 p-3.5 flex items-center justify-between text-xs">
+            <div className="flex items-center gap-2">
+              <div className="size-8 rounded-xl bg-gradient-to-br from-amber-500 to-orange-600 text-white flex items-center justify-center shrink-0 shadow-2xs">
+                <Wallet className="size-4" />
+              </div>
+              <div className="text-right">
+                <span className="font-bold text-foreground block">موجودی کیف پول</span>
+                <span className="text-[10px] text-muted-foreground font-mono">
+                  {formatPersianPrice(walletBalance)} تومان
+                </span>
+              </div>
+            </div>
             <Button
-              variant="brand"
-              className="flex-[2] gap-1 h-11 rounded-xl text-sm font-bold shadow-md cursor-pointer"
-              disabled={isPaymentProcessing}
-              onClick={handlePayment}
-            >
-              {isPaymentProcessing ? (
-                "در حال پردازش..."
-              ) : (
-                <>
-                  <ChevronRight className="size-4" />
-                  <span>پرداخت و ثبت سفارش</span>
-                </>
-              )}
-            </Button>
-            <Button
+              type="button"
               variant="glass"
-              className="flex-1 gap-1 h-11 rounded-xl text-sm cursor-pointer"
+              size="sm"
+              onClick={() => setIsWalletModalOpen(true)}
+              className="h-8 px-2.5 text-[11px] font-bold text-orange-600 hover:text-orange-700 rounded-xl"
+            >
+              <Plus className="size-3 ml-1" />
+              افزایش موجودی
+            </Button>
+          </div>
+
+          <div className="space-y-2 pt-2 border-t border-glass-border">
+            {calculateTotalPrice() === 0 ? (
+              <Button
+                variant="brand"
+                className="w-full h-11 rounded-xl text-sm font-bold shadow-md cursor-pointer"
+                disabled={isPaymentProcessing}
+                onClick={handlePayment}
+              >
+                {isPaymentProcessing ? "در حال پردازش..." : "ثبت نهایی سفارش رایگان"}
+              </Button>
+            ) : walletBalance >= calculateTotalPrice() ? (
+              <>
+                <Button
+                  variant="brand"
+                  className="w-full h-11 rounded-xl text-sm font-bold shadow-md shadow-orange-500/20 cursor-pointer flex items-center justify-center gap-2"
+                  disabled={isPaymentProcessing}
+                  onClick={handlePaymentWithWallet}
+                >
+                  {isPaymentProcessing ? (
+                    "در حال پرداخت از کیف پول..."
+                  ) : (
+                    <>
+                      <Wallet className="size-4" />
+                      <span>پرداخت با کیف پول (آنی)</span>
+                    </>
+                  )}
+                </Button>
+                <Button
+                  variant="glass"
+                  className="w-full h-10 rounded-xl text-xs font-semibold cursor-pointer text-muted-foreground hover:text-foreground"
+                  disabled={isPaymentProcessing}
+                  onClick={handlePayment}
+                >
+                  <CreditCard className="size-3.5 ml-1.5" />
+                  پرداخت از طریق درگاه بانکی شاپرک
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button
+                  variant="brand"
+                  className="w-full h-11 rounded-xl text-sm font-bold shadow-md cursor-pointer flex items-center justify-center gap-2"
+                  disabled={isPaymentProcessing}
+                  onClick={handlePayment}
+                >
+                  {isPaymentProcessing ? (
+                    "در حال اتصال به درگاه..."
+                  ) : (
+                    <>
+                      <CreditCard className="size-4" />
+                      <span>پرداخت از طریق درگاه بانکی</span>
+                    </>
+                  )}
+                </Button>
+                <Button
+                  variant="glass"
+                  className="w-full h-10 rounded-xl text-xs font-semibold cursor-pointer text-orange-600 hover:bg-orange-500/10"
+                  onClick={() => setIsWalletModalOpen(true)}
+                >
+                  <Plus className="size-3.5 ml-1" />
+                  شارژ کیف پول و پرداخت سریع
+                </Button>
+              </>
+            )}
+
+            <Button
+              variant="ghost"
+              className="w-full h-9 rounded-xl text-xs text-muted-foreground cursor-pointer"
               onClick={() => {
                 setIsPaymentDialogOpen(false)
                 setIsDialogOpen(true)
               }}
             >
-              <span>بازگشت</span>
-              <ChevronLeft className="size-4" />
+              بازگشت به انتخاب غذا
             </Button>
           </div>
         </div>
       </Sheet>
+
+      {/* Wallet Management Modal */}
+      <WalletModal
+        isOpen={isWalletModalOpen}
+        onClose={() => setIsWalletModalOpen(false)}
+        balance={walletBalance}
+        onBalanceUpdate={(newBal) => setWalletBalance(newBal)}
+      />
+
+      {/* Cancel Order Confirmation Modal */}
+      <CancelOrderModal
+        isOpen={Boolean(cancellingOrder)}
+        onClose={() => setCancellingOrder(null)}
+        order={cancellingOrder}
+        onConfirm={handleConfirmCancelReservation}
+        isCancelling={isCancellingOrder}
+      />
     </div>
   )
 }

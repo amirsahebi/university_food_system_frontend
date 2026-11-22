@@ -30,7 +30,11 @@ function PaymentVerifyContent() {
 
         if (response.status === 200) {
           setStatus("success")
-          setMessage("پرداخت با موفقیت تایید و سفارش شما ثبت گردید")
+          if (response.data.type === "wallet_topup") {
+            setMessage("کیف پول شما با موفقیت شارژ گردید")
+          } else {
+            setMessage("پرداخت با موفقیت تایید و سفارش شما ثبت گردید")
+          }
           setPaymentDetails({
             amount: response.data.amount,
             ref_id: response.data.ref_id,
@@ -38,7 +42,7 @@ function PaymentVerifyContent() {
 
           setTimeout(() => {
             router.push("/student-dashboard")
-          }, 4500)
+          }, 3500)
         } else {
           setStatus("error")
           setMessage("تراکنش توسط درگاه بانکی تایید نشد یا پرداخت ناموفق بود")

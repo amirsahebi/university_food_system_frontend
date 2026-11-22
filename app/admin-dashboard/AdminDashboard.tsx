@@ -232,6 +232,7 @@ interface Student {
   created_at: string
   reservations_count?: number
   total_spent?: number
+  wallet_balance?: number
 }
 
 interface StatCardProps {
@@ -4439,6 +4440,12 @@ function FoodFormModalContent({
                                     {formatPersianPrice(student.total_spent || 0)}
                                   </span>
                                 </div>
+                                <div>
+                                  <span className="text-gray-400 text-[10px] block">کیف پول:</span>
+                                  <span className="font-semibold text-emerald-600 text-[11px]">
+                                    {formatPersianPrice(student.wallet_balance || 0)} تومان
+                                  </span>
+                                </div>
                               </div>
 
                               <div className="flex items-center justify-between pt-1 border-t border-orange-50">
@@ -4504,6 +4511,7 @@ function FoodFormModalContent({
                               <TableHead className="text-right font-bold text-gray-700 text-xs py-3.5 px-4">اطلاعات تماس</TableHead>
                               <TableHead className="text-center font-bold text-gray-700 text-xs py-3.5 px-4">تعداد سفارش</TableHead>
                               <TableHead className="text-center font-bold text-gray-700 text-xs py-3.5 px-4">مجموع خرید</TableHead>
+                              <TableHead className="text-center font-bold text-gray-700 text-xs py-3.5 px-4">کیف پول</TableHead>
                               <TableHead className="text-center font-bold text-gray-700 text-xs py-3.5 px-4">امتیاز اعتبار</TableHead>
                               <TableHead className="text-center font-bold text-gray-700 text-xs py-3.5 px-4">وضعیت</TableHead>
                               <TableHead className="text-center font-bold text-gray-700 text-xs py-3.5 px-4">عملیات</TableHead>
@@ -4512,7 +4520,7 @@ function FoodFormModalContent({
                           <TableBody>
                             {filteredStudents.length === 0 ? (
                               <TableRow>
-                                <TableCell colSpan={9} className="text-center py-12 text-gray-400">
+                                <TableCell colSpan={10} className="text-center py-12 text-gray-400">
                                   هیچ دانشجویی یافت نشد
                                 </TableCell>
                               </TableRow>
@@ -4538,6 +4546,9 @@ function FoodFormModalContent({
                                   </TableCell>
                                   <TableCell className="text-xs font-semibold text-[#F47B20] py-3.5 px-4 text-center">
                                     {formatPersianPrice(student.total_spent || 0)}
+                                  </TableCell>
+                                  <TableCell className="text-xs font-semibold text-emerald-600 py-3.5 px-4 text-center">
+                                    {formatPersianPrice(student.wallet_balance || 0)}
                                   </TableCell>
                                   <TableCell className="py-3.5 px-4 text-center">
                                     <div className="flex items-center justify-center gap-1.5">
