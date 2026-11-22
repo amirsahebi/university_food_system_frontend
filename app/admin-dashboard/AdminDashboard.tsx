@@ -2,7 +2,7 @@
 
 import type React from "react"
 
-import { useState, useCallback, useEffect, useMemo } from "react"
+import { useState, useCallback, useEffect, useMemo, useTransition } from "react"
 import { format as formatGregorian } from "date-fns"
 import { motion, AnimatePresence } from "framer-motion"
 import Link from "next/link"
@@ -398,6 +398,10 @@ export default function AdminDashboard() {
   const [studentSearch, setStudentSearch] = useState("")
   const [studentSortBy, setStudentSortBy] = useState<string>("newest")
   const [studentFilterStatus, setStudentFilterStatus] = useState<string>("all")
+  const [studentCurrentPage, setStudentCurrentPage] = useState(1)
+  const [studentPageSize, setStudentPageSize] = useState(25)
+  const [isPendingSort, startSortTransition] = useTransition()
+
   const [studentFormData, setStudentFormData] = useState({
     name: "",
     student_id: "",
@@ -407,8 +411,22 @@ export default function AdminDashboard() {
     status: "active" as "active" | "inactive",
   })
 
+  // Persian collator for ultra-fast native string comparisons
+  const faCollator = useMemo(() => new Intl.Collator("fa", { sensitivity: "base", numeric: true }), [])
+
+  // Pre-process students once on data load so sorting and searching run in sub-milliseconds
+  const processedStudents = useMemo(() => {
+    return students.map((s) => ({
+      ...s,
+      _time: s.created_at ? new Date(s.created_at).getTime() : 0,
+      _searchStr: normalizeForSearch(
+        `${s.name} ${s.student_id} ${s.phone} ${s.department || ""}`
+      ),
+    }))
+  }, [students])
+
   const filteredStudents = useMemo(() => {
-    let result = [...students]
+    let result = [...processedStudents]
 
     // 1. Status / criteria filter
     if (studentFilterStatus === "active") {
@@ -426,20 +444,14 @@ export default function AdminDashboard() {
     // 2. Search
     if (studentSearch.trim()) {
       const q = normalizeForSearch(studentSearch)
-      result = result.filter((s) => {
-        const name = normalizeForSearch(s.name)
-        const sid = normalizeForSearch(s.student_id)
-        const phone = normalizeForSearch(s.phone)
-        const dept = normalizeForSearch(s.department)
-        return name.includes(q) || sid.includes(q) || phone.includes(q) || dept.includes(q)
-      })
+      result = result.filter((s) => s._searchStr.includes(q))
     }
 
-    // 3. Sorting
+    // 3. Sorting (using precomputed numeric timestamps and native collator)
     result.sort((a, b) => {
       switch (studentSortBy) {
         case "oldest":
-          return new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+          return a._time - b._time
         case "orders_desc":
           return (b.reservations_count ?? 0) - (a.reservations_count ?? 0)
         case "orders_asc":
@@ -451,15 +463,45 @@ export default function AdminDashboard() {
         case "spent_desc":
           return (b.total_spent ?? 0) - (a.total_spent ?? 0)
         case "name":
-          return a.name.localeCompare(b.name, "fa")
+          return faCollator.compare(a.name, b.name)
         case "newest":
         default:
-          return new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+          return b._time - a._time
       }
     })
 
     return result
-  }, [students, studentSearch, studentSortBy, studentFilterStatus])
+  }, [processedStudents, studentSearch, studentSortBy, studentFilterStatus, faCollator])
+
+  const totalStudentPages = Math.max(1, Math.ceil(filteredStudents.length / studentPageSize))
+  const safeStudentPage = Math.min(studentCurrentPage, totalStudentPages)
+
+  const paginatedStudents = useMemo(() => {
+    const start = (safeStudentPage - 1) * studentPageSize
+    return filteredStudents.slice(start, start + studentPageSize)
+  }, [filteredStudents, safeStudentPage, studentPageSize])
+
+  // Non-blocking transition handlers for Sort, Filter, and Search
+  const handleSortChange = (newSort: string) => {
+    setStudentSortBy(newSort)
+    startSortTransition(() => {
+      setStudentCurrentPage(1)
+    })
+  }
+
+  const handleFilterStatusChange = (newStatus: string) => {
+    setStudentFilterStatus(newStatus)
+    startSortTransition(() => {
+      setStudentCurrentPage(1)
+    })
+  }
+
+  const handleStudentSearchChange = (val: string) => {
+    setStudentSearch(val)
+    startSortTransition(() => {
+      setStudentCurrentPage(1)
+    })
+  }
 
   // Dashboard stats
   const [totalFoods, setTotalFoods] = useState(0)
@@ -4232,7 +4274,7 @@ function FoodFormModalContent({
                             <Search className="absolute right-3 top-2.5 h-4 w-4 text-gray-400" />
                             <Input
                               value={studentSearch}
-                              onChange={(e) => setStudentSearch(e.target.value)}
+                              onChange={(e) => handleStudentSearchChange(e.target.value)}
                               placeholder="جستجو (نام، شماره دانشجویی، تلفن)..."
                               className="pr-9 rounded-xl form-input-focus text-xs h-9 bg-white"
                               dir="rtl"
@@ -4245,7 +4287,7 @@ function FoodFormModalContent({
                               <ArrowUpDown className="w-3.5 h-3.5 text-[#F47B20]" />
                               مرتب‌سازی:
                             </span>
-                            <Select value={studentSortBy} onValueChange={(v) => setStudentSortBy(v)}>
+                            <Select value={studentSortBy} onValueChange={handleSortChange}>
                               <SelectTrigger className="w-full sm:w-56 h-9 rounded-xl text-xs bg-white border-orange-200">
                                 <SelectValue placeholder="مرتب‌سازی بر اساس..." />
                               </SelectTrigger>
@@ -4267,7 +4309,7 @@ function FoodFormModalContent({
                         <div className="flex flex-wrap items-center gap-1.5 pt-1">
                           <button
                             type="button"
-                            onClick={() => setStudentFilterStatus("all")}
+                            onClick={() => handleFilterStatusChange("all")}
                             className={`text-xs px-3 py-1.5 rounded-xl font-medium transition-all ${
                               studentFilterStatus === "all"
                                 ? "bg-[#F47B20] text-white shadow-2xs"
@@ -4278,7 +4320,7 @@ function FoodFormModalContent({
                           </button>
                           <button
                             type="button"
-                            onClick={() => setStudentFilterStatus("active")}
+                            onClick={() => handleFilterStatusChange("active")}
                             className={`text-xs px-3 py-1.5 rounded-xl font-medium transition-all ${
                               studentFilterStatus === "active"
                                 ? "bg-emerald-600 text-white shadow-2xs"
@@ -4289,7 +4331,7 @@ function FoodFormModalContent({
                           </button>
                           <button
                             type="button"
-                            onClick={() => setStudentFilterStatus("inactive")}
+                            onClick={() => handleFilterStatusChange("inactive")}
                             className={`text-xs px-3 py-1.5 rounded-xl font-medium transition-all ${
                               studentFilterStatus === "inactive"
                                 ? "bg-gray-700 text-white shadow-2xs"
@@ -4300,7 +4342,7 @@ function FoodFormModalContent({
                           </button>
                           <button
                             type="button"
-                            onClick={() => setStudentFilterStatus("negative_score")}
+                            onClick={() => handleFilterStatusChange("negative_score")}
                             className={`text-xs px-3 py-1.5 rounded-xl font-medium transition-all flex items-center gap-1 ${
                               studentFilterStatus === "negative_score"
                                 ? "bg-rose-600 text-white shadow-2xs"
@@ -4313,7 +4355,7 @@ function FoodFormModalContent({
                           </button>
                           <button
                             type="button"
-                            onClick={() => setStudentFilterStatus("top_loyalty")}
+                            onClick={() => handleFilterStatusChange("top_loyalty")}
                             className={`text-xs px-3 py-1.5 rounded-xl font-medium transition-all flex items-center gap-1 ${
                               studentFilterStatus === "top_loyalty"
                                 ? "bg-amber-600 text-white shadow-2xs"
@@ -4332,7 +4374,17 @@ function FoodFormModalContent({
                         </div>
                       </div>
                     </CardHeader>
-                    <CardContent className="p-0">
+                    <CardContent className="p-0 relative min-h-[350px]">
+                      {/* Loading State Overlay during Sorting / Filtering */}
+                      {isPendingSort && (
+                        <div className="absolute inset-0 z-30 bg-white/75 backdrop-blur-[2px] flex items-center justify-center transition-all animate-in fade-in duration-150">
+                          <div className="flex items-center gap-2.5 px-4 py-2.5 rounded-2xl bg-white border border-orange-200/90 shadow-lg text-xs font-bold text-gray-800">
+                            <RefreshCw className="w-4 h-4 text-[#F47B20] animate-spin" />
+                            در حال مرتب‌سازی و پردازش دانشجویان...
+                          </div>
+                        </div>
+                      )}
+
                       {/* Mobile Student Cards (< md) */}
                       <div className="md:hidden divide-y divide-orange-100/70 p-3 space-y-3">
                         {filteredStudents.length === 0 ? (
@@ -4340,7 +4392,7 @@ function FoodFormModalContent({
                             هیچ دانشجویی یافت نشد
                           </div>
                         ) : (
-                          filteredStudents.map((student) => (
+                          paginatedStudents.map((student) => (
                             <div key={student.id} className="bg-white rounded-2xl p-3.5 border border-orange-100/90 shadow-2xs space-y-3">
                               <div className="flex items-start justify-between gap-2">
                                 <div className="flex items-center gap-2.5">
@@ -4465,7 +4517,7 @@ function FoodFormModalContent({
                                 </TableCell>
                               </TableRow>
                             ) : (
-                              filteredStudents.map((student) => (
+                              paginatedStudents.map((student) => (
                                 <TableRow key={student.id} className="hover:bg-orange-50/40 transition-colors">
                                   <TableCell className="font-bold text-gray-900 py-3.5 px-4">
                                     <div className="flex items-center gap-2.5">
@@ -4554,6 +4606,78 @@ function FoodFormModalContent({
                           </TableBody>
                         </Table>
                       </div>
+
+                      {/* Student Pagination Footer */}
+                      {filteredStudents.length > 0 && (
+                        <div className="p-3 sm:p-4 border-t border-orange-100/70 bg-orange-50/25 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+                          <div className="text-gray-500 text-center sm:text-right font-medium">
+                            نمایش{" "}
+                            <span className="font-bold text-gray-800">
+                              {toPersianDigits((safeStudentPage - 1) * studentPageSize + 1)}
+                            </span>{" "}
+                            تا{" "}
+                            <span className="font-bold text-gray-800">
+                              {toPersianDigits(Math.min(safeStudentPage * studentPageSize, filteredStudents.length))}
+                            </span>{" "}
+                            از{" "}
+                            <span className="font-bold text-gray-900">
+                              {toPersianDigits(filteredStudents.length)}
+                            </span>{" "}
+                            دانشجو (صفحه {toPersianDigits(safeStudentPage)} از {toPersianDigits(totalStudentPages)})
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-1.5 ml-2">
+                              <span className="text-[11px] text-gray-400">تعداد در صفحه:</span>
+                              <Select
+                                value={String(studentPageSize)}
+                                onValueChange={(v) => {
+                                  startSortTransition(() => {
+                                    setStudentPageSize(Number(v))
+                                    setStudentCurrentPage(1)
+                                  })
+                                }}
+                              >
+                                <SelectTrigger className="w-18 h-8 rounded-lg text-xs bg-white border-orange-200">
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent align="end" className="text-xs">
+                                  <SelectItem value="15">۱۵</SelectItem>
+                                  <SelectItem value="25">۲۵</SelectItem>
+                                  <SelectItem value="50">۵۰</SelectItem>
+                                  <SelectItem value="100">۱۰۰</SelectItem>
+                                </SelectContent>
+                              </Select>
+                            </div>
+
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setStudentCurrentPage((prev) => Math.max(1, prev - 1))}
+                              disabled={safeStudentPage <= 1 || isPendingSort}
+                              className="rounded-xl text-xs h-8 px-3 bg-white hover:bg-orange-50"
+                            >
+                              <ChevronRight className="w-3.5 h-3.5 ml-1" />
+                              قبلی
+                            </Button>
+
+                            <span className="font-bold text-gray-800 px-1 text-xs">
+                              {toPersianDigits(safeStudentPage)} / {toPersianDigits(totalStudentPages)}
+                            </span>
+
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setStudentCurrentPage((prev) => Math.min(totalStudentPages, prev + 1))}
+                              disabled={safeStudentPage >= totalStudentPages || isPendingSort}
+                              className="rounded-xl text-xs h-8 px-3 bg-white hover:bg-orange-50"
+                            >
+                              بعدی
+                              <ChevronLeft className="w-3.5 h-3.5 mr-1" />
+                            </Button>
+                          </div>
+                        </div>
+                      )}
                     </CardContent>
                   </Card>
                 </div>
