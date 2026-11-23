@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useCallback } from "react"
+import React, { useState, useEffect, useCallback } from "react"
 import {
   Dialog,
   DialogContent,
@@ -22,6 +22,7 @@ import {
   ShieldCheck,
   Receipt,
   PlusCircle,
+  Plus,
   X,
   Sliders,
 } from "lucide-react"
@@ -60,9 +61,11 @@ export function WalletModal({
   const [activeTab, setActiveTab] = useState<"topup" | "history">("topup")
   const [selectedAmount, setSelectedAmount] = useState<number>(100000)
   const [customAmountStr, setCustomAmountStr] = useState<string>("")
-  const [isSubmitting, setIsSubmitting] = useState(false)
-  const [isLoadingHistory, setIsLoadingHistory] = useState(false)
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false)
+
+  // Transaction history state
   const [transactions, setTransactions] = useState<WalletTransactionItem[]>([])
+  const [isLoadingHistory, setIsLoadingHistory] = useState<boolean>(false)
 
   const fetchWalletDetails = useCallback(async () => {
     setIsLoadingHistory(true)
@@ -76,13 +79,14 @@ export function WalletModal({
           setTransactions(res.data.transactions)
         }
       }
-    } catch (err) {
-      console.error("Error fetching wallet details:", err)
+    } catch (error) {
+      console.error("Error fetching wallet details:", error)
     } finally {
       setIsLoadingHistory(false)
     }
   }, [onBalanceUpdate])
 
+  // Fetch transactions and latest balance when modal opens
   useEffect(() => {
     if (isOpen) {
       fetchWalletDetails()
@@ -115,11 +119,12 @@ export function WalletModal({
   const handleTopup = async () => {
     const finalAmount = selectedAmount
     if (finalAmount < 5000) {
-      toast.error("حداقل مبلغ شارژ ۵,۰۰۰ تومان می‌باشد")
+      toast.error("حداقل مبلغ شارژ کیف پول ۵٬۰۰۰ تومان است.")
       return
     }
+
     if (finalAmount > 10000000) {
-      toast.error("حداکثر مبلغ شارژ در هر تراکنش ۱۰,۰۰۰,۰۰۰ تومان می‌باشد")
+      toast.error("حداکثر مبلغ شارژ در هر تراکنش ۱۰ میلیون تومان است.")
       return
     }
 
@@ -132,9 +137,10 @@ export function WalletModal({
       })
 
       if (res.status === 201 && res.data.redirect_url) {
+        toast.success("در حال انتقال به درگاه پرداخت...")
         window.location.href = res.data.redirect_url
       } else {
-        toast.error("خطا در ایجاد درخواست درگاه بانکی")
+        toast.error("خطا در ایجاد تراکنش بانکی. لطفاً مجدداً تلاش کنید.")
         setIsSubmitting(false)
       }
     } catch (error: unknown) {
@@ -166,13 +172,13 @@ export function WalletModal({
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <DialogContent
         dir="rtl"
-        className="glass-strong border border-glass-border shadow-2xl rounded-[2rem] w-[calc(100%-2rem)] sm:w-full max-w-[440px] p-0 overflow-hidden font-sans max-h-[88vh] flex flex-col text-right"
+        className="glass-strong border border-glass-border shadow-2xl rounded-[2rem] w-[calc(100%-2rem)] sm:w-full max-w-[430px] p-0 overflow-hidden font-sans max-h-[90vh] flex flex-col text-right"
       >
         {/* Header Section */}
-        <div className="p-5 sm:p-6 pb-3 pl-12 shrink-0">
+        <div className="p-5 sm:p-6 pb-2 pl-12 shrink-0">
           <DialogHeader className="text-right">
             <div className="flex items-center gap-3">
-              <div className="size-11 rounded-2xl bg-gradient-to-br from-amber-500 to-orange-600 flex items-center justify-center text-white shadow-lg shadow-orange-500/20 shrink-0">
+              <div className="size-10 sm:size-11 rounded-2xl bg-gradient-to-br from-amber-500 to-orange-600 flex items-center justify-center text-white shadow-lg shadow-orange-500/20 shrink-0">
                 <Wallet className="size-5" />
               </div>
               <div className="text-right">
@@ -186,58 +192,49 @@ export function WalletModal({
             </div>
           </DialogHeader>
 
-          {/* Current Balance Hero Card */}
-          <div className="mt-4 relative overflow-hidden rounded-[1.6rem] p-4.5 bg-gradient-to-br from-amber-500/15 via-orange-500/10 to-amber-600/5 border border-orange-500/20 shadow-xs">
-            {/* Watermark Icon */}
-            <div className="absolute -left-3 -bottom-4 opacity-[0.07] pointer-events-none select-none text-orange-600">
-              <Wallet className="size-28" />
-            </div>
-
-            <div className="relative flex items-center justify-between">
-              <div className="text-right">
-                <div className="flex items-center gap-2">
-                  <span className="text-[11px] font-bold text-muted-foreground flex items-center gap-1.5">
-                    <Sparkles className="size-3.5 text-orange-500" />
-                    موجودی قابل استفاده
-                  </span>
-                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
-                    <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                    فعال
-                  </span>
-                </div>
-                <div className="mt-1 flex items-baseline gap-2">
-                  <span className="text-2xl sm:text-3xl font-black text-foreground font-mono tracking-tight">
-                    {formatPersianPrice(balance)}
-                  </span>
-                  <span className="text-xs sm:text-sm font-bold text-orange-600 dark:text-orange-400">
-                    تومان
-                  </span>
-                </div>
-              </div>
+          {/* Current Balance Hero Card (Clean Fintech Minimalist) */}
+          <div className="mt-3.5 relative overflow-hidden rounded-2xl p-4 bg-muted/40 border border-glass-border/70 shadow-xs">
+            {/* Top row: Label + Refresh */}
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-muted-foreground flex items-center gap-1.5">
+                <Sparkles className="size-3.5 text-orange-500" />
+                موجودی قابل استفاده
+              </span>
 
               <button
                 type="button"
                 onClick={fetchWalletDetails}
                 disabled={isLoadingHistory}
-                className="size-9 rounded-xl bg-background/70 hover:bg-background border border-glass-border flex items-center justify-center text-muted-foreground hover:text-foreground active:scale-95 transition cursor-pointer shadow-2xs"
+                className="size-7 rounded-lg hover:bg-background/80 text-muted-foreground hover:text-foreground active:scale-95 transition flex items-center justify-center cursor-pointer"
                 title="به‌روزرسانی موجودی"
               >
                 <RefreshCw
-                  className={`size-4 ${isLoadingHistory ? "animate-spin text-orange-500" : ""}`}
+                  className={`size-3.5 ${isLoadingHistory ? "animate-spin text-orange-500" : ""}`}
                 />
               </button>
+            </div>
+
+            {/* Centerpiece: Prominent Balance Amount */}
+            <div className="mt-2 text-center flex items-baseline justify-center gap-1.5">
+              <span className="text-3xl sm:text-4xl font-black text-foreground tracking-tight tabular-nums">
+                {formatPersianPrice(balance)}
+              </span>
+              <span className="text-xs sm:text-sm font-bold text-orange-600 dark:text-orange-400">
+                تومان
+              </span>
             </div>
           </div>
         </div>
 
-        {/* Tabs Control */}
+        {/* Tabs Control - Explicit dir="rtl" to prevent LTR leakage */}
         <Tabs
+          dir="rtl"
           value={activeTab}
           onValueChange={(v) => setActiveTab(v as "topup" | "history")}
           className="w-full flex-1 flex flex-col min-h-0"
         >
           <div className="px-5 sm:px-6 border-b border-glass-border/60 shrink-0">
-            <TabsList className="w-full grid grid-cols-2 p-1 bg-muted/50 rounded-2xl h-11">
+            <TabsList className="w-full grid grid-cols-2 p-1 bg-muted/50 rounded-2xl h-10">
               <TabsTrigger
                 value="topup"
                 className="rounded-xl text-xs font-bold data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs transition flex items-center justify-center gap-1.5"
@@ -258,7 +255,7 @@ export function WalletModal({
           {/* TOPUP TAB CONTENT */}
           <TabsContent
             value="topup"
-            className="p-5 sm:p-6 pt-4 space-y-4.5 overflow-y-auto overscroll-contain flex-1 focus-visible:outline-none custom-scrollbar"
+            className="p-5 sm:p-6 pt-3.5 space-y-3.5 overflow-y-auto overscroll-contain flex-1 focus-visible:outline-none custom-scrollbar"
           >
             {/* Presets */}
             <div className="text-right">
@@ -269,7 +266,7 @@ export function WalletModal({
                 </label>
                 <span className="text-[10px] text-muted-foreground">انتخاب سریع</span>
               </div>
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-2 gap-2">
                 {PRESET_AMOUNTS.map((amt) => {
                   const isSelected = selectedAmount === amt && !customAmountStr
                   const isPopular = amt === 100000
@@ -278,10 +275,10 @@ export function WalletModal({
                       key={amt}
                       type="button"
                       onClick={() => handlePresetSelect(amt)}
-                      className={`relative h-12 rounded-2xl border text-xs font-bold transition-all duration-200 flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] ${
+                      className={`relative h-11 rounded-xl border text-xs font-bold transition-all duration-200 flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] ${
                         isSelected
                           ? "bg-gradient-to-br from-orange-500 to-amber-600 text-white border-orange-500 shadow-md shadow-orange-500/25 ring-2 ring-orange-400/40"
-                          : "bg-background/70 hover:bg-background border-glass-border text-foreground hover:border-orange-500/40"
+                          : "bg-background/80 hover:bg-background border-glass-border text-foreground hover:border-orange-500/40"
                       }`}
                     >
                       {isPopular && (
@@ -295,7 +292,7 @@ export function WalletModal({
                           پرطرفدار
                         </span>
                       )}
-                      <span className="font-mono text-sm font-black">
+                      <span className="text-sm font-black tabular-nums">
                         {formatPersianPrice(amt)}
                       </span>
                       <span className={`text-[10px] ${isSelected ? "text-white/90" : "text-muted-foreground"}`}>
@@ -309,7 +306,7 @@ export function WalletModal({
 
             {/* Custom Amount */}
             <div className="text-right">
-              <div className="flex items-center justify-between mb-2">
+              <div className="flex items-center justify-between mb-1.5">
                 <label className="text-xs font-bold text-foreground flex items-center gap-1.5 text-right">
                   <Sparkles className="size-3.5 text-orange-500" />
                   یا مبلغ دلخواه
@@ -331,39 +328,39 @@ export function WalletModal({
                   dir="rtl"
                   type="text"
                   inputMode="numeric"
-                  placeholder="مبلغ مورد نظر را وارد کنید (مثلاً ۷۵٬۰۰۰)"
+                  placeholder="مبلغ دلخواه (حداقل ۵٬۰۰۰ تومان)"
                   value={customAmountStr}
                   onChange={handleCustomAmountChange}
-                  className="h-12 rounded-2xl bg-background/70 border-glass-border text-foreground font-bold text-sm sm:text-base pr-4 pl-16 text-right placeholder:text-right placeholder:text-muted-foreground/60 focus-visible:ring-orange-500 shadow-2xs transition"
+                  className="h-11 rounded-xl bg-background/80 border-glass-border text-foreground font-bold text-sm pr-3.5 pl-14 text-right placeholder:text-right placeholder:text-muted-foreground/60 focus-visible:ring-orange-500 shadow-2xs transition tabular-nums"
                 />
                 <div className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none">
-                  <span className="text-[11px] font-bold text-muted-foreground bg-muted/70 px-2 py-0.5 rounded-lg border border-glass-border/40">
+                  <span className="text-[10px] font-bold text-muted-foreground bg-muted/70 px-2 py-0.5 rounded-md border border-glass-border/40">
                     تومان
                   </span>
                 </div>
               </div>
 
-              {/* Quick Add Helper Chips */}
-              <div className="mt-2 flex items-center gap-1.5 justify-start">
-                <span className="text-[10px] text-muted-foreground ml-1">افزایش سریع:</span>
+              {/* Quick Add Helper Chips - 3-column symmetric grid */}
+              <div className="mt-2 grid grid-cols-3 gap-2">
                 {QUICK_ADD_AMOUNTS.map((bump) => (
                   <button
                     key={bump}
                     type="button"
                     onClick={() => handleQuickAdd(bump)}
-                    className="px-2 py-1 rounded-lg text-[10px] font-bold bg-muted/60 hover:bg-orange-500/10 hover:text-orange-600 border border-glass-border/60 transition cursor-pointer"
+                    className="h-8.5 rounded-xl text-xs font-bold bg-muted/60 hover:bg-orange-500/10 hover:text-orange-600 border border-glass-border/70 transition-all flex items-center justify-center gap-1 cursor-pointer active:scale-95"
                   >
-                    +{formatPersianPrice(bump)}
+                    <Plus className="size-3 text-orange-500" />
+                    <span className="tabular-nums text-xs">{formatPersianPrice(bump)}</span>
                   </button>
                 ))}
               </div>
             </div>
 
-            {/* Security Badge */}
-            <div className="rounded-2xl bg-muted/40 p-3 text-[11px] text-muted-foreground flex items-center gap-2.5 border border-glass-border/50 text-right">
+            {/* Security Badge - Single Line Clean */}
+            <div className="rounded-xl bg-muted/30 p-2.5 text-xs text-muted-foreground flex items-center gap-2 border border-glass-border/50 text-right">
               <ShieldCheck className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-              <span>
-                اتصال مستقیم به شبکه شاپرک با تمام کارت‌های عضو شتاب
+              <span className="text-[11px] font-medium leading-none">
+                پرداخت امن شاپرک با کلیه کارت‌های عضو شتاب
               </span>
             </div>
 
@@ -371,7 +368,7 @@ export function WalletModal({
             <Button
               variant="brand"
               size="lg"
-              className="w-full h-12 rounded-2xl text-xs sm:text-sm font-bold shadow-lg shadow-orange-500/20 active:scale-[0.99] transition cursor-pointer"
+              className="w-full h-11.5 rounded-xl text-xs sm:text-sm font-bold shadow-lg shadow-orange-500/20 active:scale-[0.99] transition cursor-pointer"
               onClick={handleTopup}
               disabled={isSubmitting || selectedAmount < 5000}
             >
@@ -456,7 +453,7 @@ export function WalletModal({
                           <div className="text-xs font-bold text-foreground truncate">
                             {tx.description || tx.transaction_type_display}
                           </div>
-                          <div className="text-[10px] text-muted-foreground mt-0.5 font-mono">
+                          <div className="text-[10px] text-muted-foreground mt-0.5 tabular-nums">
                             {formatJalaliDateTime(tx.created_at)}
                           </div>
                         </div>
@@ -464,7 +461,7 @@ export function WalletModal({
 
                       <div className="text-left shrink-0">
                         <div
-                          className={`text-xs font-black dir-ltr font-mono ${
+                          className={`text-xs font-black dir-ltr tabular-nums ${
                             isCredit
                               ? "text-emerald-600 dark:text-emerald-400"
                               : "text-rose-600 dark:text-rose-400"
@@ -473,7 +470,7 @@ export function WalletModal({
                           {isCredit ? "+" : "-"}
                           {formatPersianPrice(Math.abs(tx.amount))} تومان
                         </div>
-                        <div className="text-[10px] text-muted-foreground mt-0.5 font-mono">
+                        <div className="text-[10px] text-muted-foreground mt-0.5 tabular-nums">
                           مانده: {formatPersianPrice(tx.balance_after)}
                         </div>
                       </div>
